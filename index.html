@@ -1,274 +1,432 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="en">
 <head>
-    <meta charset='utf-8' />
-    <title></title>
-    <meta name='viewport' content='initial-scale=1,maximum-scale=1,user-scalable=no' />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.0/jquery.min.js"></script>
-    <script src='https://api.mapbox.com/mapbox-gl-js/v2.0.1/mapbox-gl.js'></script>
-    <link href='https://api.mapbox.com/mapbox-gl-js/v2.0.1/mapbox-gl.css' rel='stylesheet' />
-    <script src='https://npmcdn.com/csv2geojson@latest/csv2geojson.js'></script>
-    <script src='https://npmcdn.com/@turf/turf/turf.min.js'></script>
-    <style>
-        body {
-            margin: 0px;
-            padding: 0px;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kid-Friendly Bistros in Prague</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-        a {
-            text-decoration: none;
-        }
-        #map {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            width: 100%;
-        }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #f5f0e8;
+    }
 
-        /* Popup styling */
+    /* ── Header ── */
+    header {
+      background: linear-gradient(135deg, #c1440e 0%, #e8833a 60%, #f4a261 100%);
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.25);
+      z-index: 1000;
+      flex-shrink: 0;
+    }
 
-        .mapboxgl-popup {
-            padding-bottom: 5px;
-        }
+    .header-title h1 {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.3px;
+    }
+    .header-title p {
+      font-size: 0.78rem;
+      color: rgba(255,255,255,0.82);
+      margin-top: 2px;
+    }
 
-        .mapboxgl-popup-close-button {
-            display: none;
-        }
+    .header-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-shrink: 0;
+    }
 
-        .mapboxgl-popup-content {
-            font: 400 15px/22px 'Source Sans Pro', 'Helvetica Neue', Sans-serif;
-            padding: 0;
-            width: 300px;
-        }
+    .pill-btn {
+      background: rgba(255,255,255,0.18);
+      border: 2px solid rgba(255,255,255,0.45);
+      color: #fff;
+      padding: 5px 13px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    .pill-btn:hover { background: rgba(255,255,255,0.32); }
+    .pill-btn.active {
+      background: rgba(255,255,255,0.9);
+      color: #c1440e;
+      border-color: transparent;
+    }
 
-        .mapboxgl-popup-content-wrapper {
-            padding: 1%;
-        }
+    /* ── Map ── */
+    #map {
+      flex: 1;
+      z-index: 0;
+    }
 
-        .mapboxgl-popup-content h3 {
-            background: rgb(61, 59, 59);
-            text-align: center;
-            color: #fff;
-            margin: 0;
-            display: block;
-            padding: 15px;
-            font-weight: 700;
-            margin-top: -5px;
-        }
+    /* ── Loading overlay ── */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: rgba(30, 20, 10, 0.75);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      gap: 16px;
+      transition: opacity 0.4s;
+    }
+    #loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .spinner {
+      width: 52px; height: 52px;
+      border: 5px solid rgba(255,255,255,0.15);
+      border-top-color: #f4a261;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading-text {
+      color: rgba(255,255,255,0.88);
+      font-size: 1rem;
+      font-weight: 500;
+    }
+    #loading-sub {
+      color: rgba(255,255,255,0.55);
+      font-size: 0.8rem;
+    }
 
-        .mapboxgl-popup-content h4 {
-            margin: 0;
-            display: block;
-            padding: 10px 3px 10px 10px;
-            font-weight: 400;
-        }
+    /* ── Stats badge (bottom-left) ── */
+    #stats {
+      position: absolute;
+      bottom: 36px;
+      left: 12px;
+      z-index: 800;
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px 16px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.18);
+      font-size: 0.82rem;
+      color: #444;
+      line-height: 1.5;
+      display: none;
+      border-left: 4px solid #e8833a;
+    }
+    #stats strong { color: #c1440e; font-size: 1.3rem; font-weight: 800; }
+    #stats .train-note { color: #457b9d; font-weight: 600; }
 
-        .mapboxgl-container {
-            cursor: pointer;
-        }
+    /* ── Legend ── */
+    #legend {
+      position: absolute;
+      bottom: 36px;
+      right: 12px;
+      z-index: 800;
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.18);
+      font-size: 0.78rem;
+      color: #444;
+      line-height: 1.8;
+    }
+    #legend .legend-row { display: flex; align-items: center; gap: 8px; }
+    .dot {
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 2px solid #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .dot.bistro { background: #c1440e; }
+    .dot.bistro-train { background: #c1440e; border-color: #457b9d; outline: 2px solid #457b9d; outline-offset: 1px; }
+    .dot.station { background: #457b9d; border-radius: 3px; }
 
-        .mapboxgl-popup-anchor-top>.mapboxgl-popup-content {
-            margin-top: 3px;
-        }
+    /* ── Popup ── */
+    .bistro-popup { min-width: 210px; max-width: 280px; font-size: 0.85rem; color: #333; }
+    .bistro-popup h3 { font-size: 1rem; font-weight: 700; color: #1a1a1a; margin-bottom: 8px; }
+    .tags-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+    .tag {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 12px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #fff;
+    }
+    .tag.kids  { background: #e63946; }
+    .tag.chair { background: #e07b39; }
+    .tag.train { background: #457b9d; }
+    .tag.food  { background: #2a9d8f; }
+    .detail-row {
+      display: flex;
+      gap: 7px;
+      align-items: flex-start;
+      color: #555;
+      margin-top: 4px;
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+    .detail-row a { color: #c1440e; text-decoration: none; word-break: break-all; }
+    .detail-row a:hover { text-decoration: underline; }
 
-        .mapboxgl-popup-anchor-top>.mapboxgl-popup-tip {
-            border-bottom-color: rgb(61, 59, 59);
-        }
-    </style>
+    /* ── Custom marker CSS ── */
+    .marker-bistro {
+      width: 34px; height: 34px;
+      background: #c1440e;
+      border: 3px solid #fff;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px;
+      box-shadow: 0 2px 7px rgba(0,0,0,0.35);
+      cursor: pointer;
+      transition: transform 0.12s;
+    }
+    .marker-bistro:hover { transform: scale(1.15); }
+    .marker-bistro.near-train {
+      border-color: #457b9d;
+      box-shadow: 0 0 0 3px #457b9d55, 0 2px 7px rgba(0,0,0,0.35);
+    }
+    .marker-station {
+      width: 22px; height: 22px;
+      background: #457b9d;
+      border: 2px solid #fff;
+      border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    }
+  </style>
 </head>
-
 <body>
 
-    <div id='map'></div>
-    <script>
-        mapboxgl.accessToken = "pk.eyJ1Ijoiamh5bmVrIiwiYSI6ImNsNnh3ZzN4cTBwczMzaXBkNmhzMXJjcGQifQ.qMqh0TtOoi7Muf2-wZyVgA";
-        const GOOGLE_DOC = "https://docs.google.com/spreadsheets/d/1VkgMNOnD-uC_k8TVMwYkLtBL9tFy7x9nAx2Akkzl6m4/gviz/tq?tqx=out:csv&sheet=Sheet1"
+<header>
+  <div class="header-title">
+    <h1>Kid-Friendly Bistros — Prague</h1>
+    <p>Child-welcoming cafes &amp; restaurants reachable by train</p>
+  </div>
+  <div class="header-controls">
+    <button class="pill-btn active" id="trainToggle">🚂 Train stations</button>
+  </div>
+</header>
 
-        var transformRequest = (url, resourceType) => {
-            var isMapboxRequest =
-                url.slice(8, 22) === "api.mapbox.com" ||
-                url.slice(10, 26) === "tiles.mapbox.com";
-            return {
-                url: isMapboxRequest
-                    ? url.replace("?", "?pluginName=sheetMapper&")
-                    : url
-            };
-        };
+<div id="map"></div>
 
-        var map = new mapboxgl.Map({
-            container: 'map', // container id
-            style: 'mapbox://styles/mapbox/dark-v10', // YOUR TURN: choose a style: https://docs.mapbox.com/api/maps/#styles
-            center: [50, 15], // starting position [lng, lat]
-            zoom: 10,// starting zoom
-            transformRequest: transformRequest
-        });
+<div id="stats">
+  Found <strong id="count">0</strong> spots<br>
+  <span class="train-note" id="train-count"></span>
+</div>
 
-        $(document).ready(function () {
-            $.ajax({
-                type: "GET",
-                //YOUR TURN: Replace with csv export link
-                url: GOOGLE_DOC,
-                dataType: "text",
-                success: function (csvData) { makeGeoJSON(csvData); }
-            });
+<div id="legend">
+  <div class="legend-row"><span class="dot bistro"></span> Child-friendly bistro</div>
+  <div class="legend-row"><span class="dot bistro-train"></span> Near a train station</div>
+  <div class="legend-row"><span class="dot station"></span> Train/metro station</div>
+</div>
 
+<div id="loading">
+  <div class="spinner"></div>
+  <div id="loading-text">Loading from OpenStreetMap…</div>
+  <div id="loading-sub">Querying Overpass API for Prague</div>
+</div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Map init ────────────────────────────────────────────────────────────────
+const map = L.map('map', { center: [50.0755, 14.4378], zoom: 12 });
 
-            function makeGeoJSON(csvData) {
-                csv2geojson.csv2geojson(csvData, {
-                    latfield: 'Latitude',
-                    lonfield: 'Longitude',
-                    delimiter: ','
-                }, function (err, data) {
-                    map.on('load', function () {
-                        map.addSource('archi', {
-                            'type': 'geojson',
-                            'data': data,
-                            'cluster': true,
-                            'clusterMaxZoom': 14
-                        })
-                        map.addLayer({
-                            id: 'clusters',
-                            type: 'circle',
-                            source: 'archi',
-                            filter: ['has', 'point_count'],
-                            paint: {
-                                // Use step expressions (https://docs.mapbox.com/mapbox-gl-js/style-spec/#expressions-step)
-                                // with three steps to implement three types of circles:
-                                //   * Blue, 20px circles when point count is less than 100
-                                //   * Yellow, 30px circles when point count is between 100 and 750
-                                //   * Pink, 40px circles when point count is greater than or equal to 750
-                                'circle-color': [
-                                    'step',
-                                    ['get', 'point_count'],
-                                    '#51bbd6',
-                                    3,
-                                    '#f1f075',
-                                    5,
-                                    '#f28cb1'
-                                ],
-                                'circle-radius': [
-                                    'step',
-                                    ['get', 'point_count'],
-                                    20,
-                                    3,
-                                    30,
-                                    5,
-                                    40
-                                ]
-                            }
-                        });
-                        map.addLayer({
-                            id: 'cluster-count',
-                            type: 'symbol',
-                            source: 'archi',
-                            filter: ['has', 'point_count'],
-                            layout: {
-                                'text-field': '{point_count}',
-                                'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-                                'text-size': 30
-                            }
-                        });
-                        map.addLayer({
-                            id: 'unclustered-point',
-                            type: 'circle',
-                            source: 'archi',
-                            filter: ['!', ['has', 'point_count']],
-                            paint: {
-                                'circle-color': '#11b4da',
-                                'circle-radius': 10,
-                                'circle-stroke-width': 1,
-                                'circle-stroke-color': '#fff'
-                            }
-                        });
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &amp; <a href="https://carto.com/">CARTO</a>',
+  maxZoom: 19,
+  subdomains: 'abcd'
+}).addTo(map);
 
-                        // inspect a cluster on click
-                        map.on('click', 'clusters', (e) => {
-                            const features = map.queryRenderedFeatures(e.point, {
-                                layers: ['clusters']
-                            });
-                            const clusterId = features[0].properties.cluster_id;
-                            map.getSource('archi').getClusterExpansionZoom(
-                                clusterId,
-                                (err, zoom) => {
-                                    if (err) return;
+// ── Layer groups ─────────────────────────────────────────────────────────────
+const bistroLayer  = L.layerGroup().addTo(map);
+const stationLayer = L.layerGroup().addTo(map);
 
-                                    map.easeTo({
-                                        center: features[0].geometry.coordinates,
-                                        zoom: zoom
-                                    });
-                                }
-                            );
-                        });
-                        //Add the the layer to the map
-                        // map.addLayer({
-                        //   'id': 'csvData',
-                        //   'type': 'circle',
-                        //   'source': {
-                        //     'type': 'geojson',
-                        //     'data': data
-                        //   },
-                        //   'paint': {
-                        //     'circle-radius': 10,
-                        //     'circle-color': "purple"
-                        //   }
-                        // });
+// ── Toggle train stations ────────────────────────────────────────────────────
+let showStations = true;
+document.getElementById('trainToggle').addEventListener('click', function () {
+  showStations = !showStations;
+  this.classList.toggle('active', showStations);
+  showStations ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
+});
 
+// ── Icon factories ───────────────────────────────────────────────────────────
+function bistroIcon(nearTrain) {
+  return L.divIcon({
+    html: `<div class="marker-bistro${nearTrain ? ' near-train' : ''}">☕</div>`,
+    className: '',
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
+    popupAnchor: [0, -18]
+  });
+}
 
-                        // When a click event occurs on a feature in the csvData layer, open a popup at the
-                        // location of the feature, with description HTML from its properties.
-                        map.on('click', 'unclustered-point', function (e) {
-                            var coordinates = e.features[0].geometry.coordinates.slice();
+const stationIcon = L.divIcon({
+  html: '<div class="marker-station">🚉</div>',
+  className: '',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+  tooltipAnchor: [12, 0]
+});
 
-                            //set popup text
-                            //You can adjust the values of the popup to match the headers of your CSV.
-                            // For example: e.features[0].properties.Name is retrieving information from the field Name in the original CSV.
-                            var description = `<h3>${e.features[0].properties.Name}</h3>
-                                                <center>${e.features[0].properties.Picture}</center>
-                                                <h4><b>Address: </b>${e.features[0].properties.Address}</h4>
-                                                <h4><b>Video: </b> <a href="${e.features[0].properties.Video}">MALL TV</a>
-                                                </h4>`;
+// ── Haversine distance (metres) ──────────────────────────────────────────────
+function dist(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
+    * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
-                            // Ensure that if the map is zoomed out such that multiple
-                            // copies of the feature are visible, the popup appears
-                            // over the copy being pointed to.
-                            while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
-                                coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
-                            }
+// ── Overpass API ─────────────────────────────────────────────────────────────
+async function overpass(query) {
+  const res = await fetch('https://overpass-api.de/api/interpreter', {
+    method: 'POST',
+    body: 'data=' + encodeURIComponent(query)
+  });
+  if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+  return res.json();
+}
 
-                            //add Popup to map
+// ── Main loader ──────────────────────────────────────────────────────────────
+async function load() {
+  const bbox = '49.95,14.20,50.18,14.70'; // Prague bounding box
 
-                            new mapboxgl.Popup()
-                                .setLngLat(coordinates)
-                                .setHTML(description)
-                                .addTo(map);
-                        });
+  // Single combined query to minimise API round-trips
+  const query = `
+[out:json][timeout:60];
+(
+  node["amenity"~"^(restaurant|cafe|bistro)$"]["children"="yes"](${bbox});
+  node["amenity"~"^(restaurant|cafe|bistro)$"]["highchair"="yes"](${bbox});
+  way["amenity"~"^(restaurant|cafe|bistro)$"]["children"="yes"](${bbox});
+  way["amenity"~"^(restaurant|cafe|bistro)$"]["highchair"="yes"](${bbox});
+  node["railway"~"^(station|halt)$"](${bbox});
+  node["station"="subway"](${bbox});
+);
+out center tags;
+`;
 
-                        // Change the cursor to a pointer when the mouse is over the places layer.
-                        map.on('mouseenter', 'csvData', function () {
-                            map.getCanvas().style.cursor = 'pointer';
-                        });
+  let data;
+  try {
+    data = await overpass(query);
+  } catch (err) {
+    document.getElementById('loading-text').textContent = 'Failed to load data.';
+    document.getElementById('loading-sub').textContent = 'Check your connection and refresh the page.';
+    document.getElementById('loading-sub').style.color = '#f4a261';
+    return;
+  }
 
-                        // Change it back to a pointer when it leaves.
-                        map.on('mouseleave', 'places', function () {
-                            map.getCanvas().style.cursor = '';
-                        });
+  // ── Split elements by type ─────────────────────────────────────────────────
+  const stations = [];
+  const bistros  = [];
 
-                        var bbox = turf.bbox(data);
-                        map.fitBounds(bbox, { padding: 50 });
+  for (const el of data.elements) {
+    const t = el.tags || {};
+    if (t.railway === 'station' || t.railway === 'halt' || t.station === 'subway') {
+      const lat = el.lat ?? el.center?.lat;
+      const lon = el.lon ?? el.center?.lon;
+      if (lat && lon) stations.push({ lat, lon, name: t.name || t['name:en'] || 'Station' });
+    } else if (t.amenity) {
+      const lat = el.lat ?? el.center?.lat;
+      const lon = el.lon ?? el.center?.lon;
+      if (lat && lon) bistros.push({ lat, lon, tags: t });
+    }
+  }
 
-                    });
+  // ── Station markers ────────────────────────────────────────────────────────
+  for (const s of stations) {
+    L.marker([s.lat, s.lon], { icon: stationIcon })
+      .bindTooltip(s.name, { direction: 'right', offset: [10, 0] })
+      .addTo(stationLayer);
+  }
 
-                });
-            };
-        });
+  // ── Bistro markers ─────────────────────────────────────────────────────────
+  let nearTrainCount = 0;
+  const WALK_RADIUS = 700; // metres
 
+  for (const b of bistros) {
+    // Find nearest station within walking distance
+    let nearest = null;
+    let minD = Infinity;
+    for (const s of stations) {
+      const d = dist(b.lat, b.lon, s.lat, s.lon);
+      if (d < WALK_RADIUS && d < minD) { minD = d; nearest = s; }
+    }
+    const isNear = nearest !== null;
+    if (isNear) nearTrainCount++;
 
+    const t = b.tags;
+    const name = t.name || t['name:en'] || 'Unnamed place';
 
+    // Tags chips
+    let tagsHtml = '';
+    if (t.children === 'yes')  tagsHtml += '<span class="tag kids">👶 Kids welcome</span>';
+    if (t.highchair === 'yes') tagsHtml += '<span class="tag chair">🪑 Highchairs</span>';
+    if (isNear) tagsHtml += `<span class="tag train">🚂 ~${Math.round(minD)}m to ${nearest.name}</span>`;
+    if (t.cuisine) {
+      t.cuisine.split(';').forEach(c =>
+        tagsHtml += `<span class="tag food">${c.trim()}</span>`
+      );
+    }
 
-    </script>
+    // Detail rows
+    const addr = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+    let details = '';
+    if (addr) details += `<div class="detail-row"><span>📍</span><span>${addr}</span></div>`;
+    if (t.opening_hours) details += `<div class="detail-row"><span>🕒</span><span>${t.opening_hours}</span></div>`;
+    const phone = t.phone || t['contact:phone'];
+    if (phone) details += `<div class="detail-row"><span>📞</span><span>${phone}</span></div>`;
+    const web = t.website || t['contact:website'];
+    if (web) details += `<div class="detail-row"><span>🌐</span><a href="${web}" target="_blank" rel="noopener">${web.replace(/^https?:\/\//, '')}</a></div>`;
 
+    const popup = `
+      <div class="bistro-popup">
+        <h3>${name}</h3>
+        <div class="tags-row">${tagsHtml}</div>
+        ${details}
+      </div>`;
+
+    L.marker([b.lat, b.lon], { icon: bistroIcon(isNear) })
+      .bindPopup(popup, { maxWidth: 300 })
+      .addTo(bistroLayer);
+  }
+
+  // ── Stats ──────────────────────────────────────────────────────────────────
+  document.getElementById('count').textContent = bistros.length;
+  const trainNote = document.getElementById('train-count');
+  if (nearTrainCount > 0) {
+    trainNote.textContent = `${nearTrainCount} within 700m of a train station`;
+  }
+  document.getElementById('stats').style.display = 'block';
+
+  // ── Fit bounds ─────────────────────────────────────────────────────────────
+  if (bistros.length > 0) {
+    const grp = L.featureGroup(bistroLayer.getLayers());
+    map.fitBounds(grp.getBounds().pad(0.15));
+  }
+
+  // ── Hide loader ────────────────────────────────────────────────────────────
+  document.getElementById('loading').classList.add('hidden');
+  setTimeout(() => { document.getElementById('loading').style.display = 'none'; }, 450);
+}
+
+load();
+</script>
 </body>
-
 </html>
